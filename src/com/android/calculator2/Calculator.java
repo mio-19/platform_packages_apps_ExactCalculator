@@ -614,6 +614,7 @@ public class Calculator extends Activity
                 super.onBackPressed();
             }
         }
+        moveTaskToBack(true);
     }
 
     @Override
