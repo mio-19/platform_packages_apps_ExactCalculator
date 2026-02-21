@@ -375,7 +375,7 @@ public class Calculator extends Activity
         mModeView = (TextView) findViewById(R.id.mode);
         mFormulaText = (CalculatorFormula) findViewById(R.id.formula);
         mResultText = (CalculatorResult) findViewById(R.id.result);
-        mFormulaContainer = (HorizontalScrollView) findViewById(R.id.formula_container);
+        mFormulaContainer = (HorizontalScrollView) findViewById(R.id.formula_scroll_view);
         mEvaluator = Evaluator.getInstance(this);
         mEvaluator.setCallback(mEvaluatorCallback);
         mResultText.setEvaluator(mEvaluator, Evaluator.MAIN_INDEX);
@@ -520,14 +520,11 @@ public class Calculator extends Activity
                         ContextCompat.getColor(this, R.color.calculator_error_color);
                 mFormulaText.setTextColor(errorColor);
                 mResultText.setTextColor(errorColor);
-                getWindow().setStatusBarColor(errorColor);
             } else if (mCurrentState != CalculatorState.RESULT) {
                 mFormulaText.setTextColor(
                         ContextCompat.getColor(this, R.color.display_formula_text_color));
                 mResultText.setTextColor(
                         ContextCompat.getColor(this, R.color.display_result_text_color));
-                getWindow().setStatusBarColor(
-                        ContextCompat.getColor(this, R.color.calculator_statusbar_color));
             }
 
             invalidateOptionsMenu();
@@ -617,6 +614,7 @@ public class Calculator extends Activity
                 super.onBackPressed();
             }
         }
+        moveTaskToBack(true);
     }
 
     @Override
@@ -827,55 +825,62 @@ public class Calculator extends Activity
         cancelUnrequested();
 
         final int id = view.getId();
-        switch (id) {
-            case R.id.eq:
-                onEquals();
-                break;
-            case R.id.del:
-                onDelete();
-                break;
-            case R.id.clr:
-                onClear();
-                return;  // Toolbar visibility adjusted at end of animation.
-            case R.id.toggle_inv:
-                final boolean selected = !mInverseToggle.isSelected();
-                mInverseToggle.setSelected(selected);
-                onInverseToggled(selected);
-                if (mCurrentState == CalculatorState.RESULT) {
-                    mResultText.redisplay();   // In case we cancelled reevaluation.
-                }
-                break;
-            case R.id.toggle_mode:
-                cancelIfEvaluating(false);
-                final boolean mode = !mEvaluator.getDegreeMode(Evaluator.MAIN_INDEX);
-                if (mCurrentState == CalculatorState.RESULT
-                        && mEvaluator.getExpr(Evaluator.MAIN_INDEX).hasTrigFuncs()) {
-                    // Capture current result evaluated in old mode.
-                    mEvaluator.collapse(mEvaluator.getMaxIndex());
-                    redisplayFormula();
-                }
-                // In input mode, we reinterpret already entered trig functions.
-                mEvaluator.setDegreeMode(mode);
-                onModeChanged(mode);
-                // Show the toolbar to highlight the mode change.
-                showAndMaybeHideToolbar();
-                setState(CalculatorState.INPUT);
-                mResultText.clear();
-                if (!haveUnprocessed()) {
-                    evaluateInstantIfNecessary();
-                }
-                return;
-            default:
-                cancelIfEvaluating(false);
-                if (haveUnprocessed()) {
-                    // For consistency, append as uninterpreted characters.
-                    // This may actually be useful for a left parenthesis.
-                    addChars(KeyMaps.toString(this, id), true);
-                } else {
-                    addExplicitKeyToExpr(id);
-                    redisplayAfterFormulaChange();
-                }
-                break;
+        if (id == R.id.eq) {
+            onEquals();
+        } else if (id == R.id.del) {
+            onDelete();
+        } else if (id == R.id.clr) {
+            onClear();
+            return;  // Toolbar visibility adjusted at end of animation.
+        } else if (id == R.id.toggle_inv) {
+            final boolean selected = !mInverseToggle.isSelected();
+            mInverseToggle.setSelected(selected);
+            onInverseToggled(selected);
+            if (mCurrentState == CalculatorState.RESULT) {
+                mResultText.redisplay();   // In case we cancelled reevaluation.
+            }
+        } else if (id == R.id.toggle_mode) {
+            cancelIfEvaluating(false);
+            final boolean mode = !mEvaluator.getDegreeMode(Evaluator.MAIN_INDEX);
+            if (mCurrentState == CalculatorState.RESULT
+                    && mEvaluator.getExpr(Evaluator.MAIN_INDEX).hasTrigFuncs()) {
+                // Capture current result evaluated in old mode.
+                mEvaluator.collapse(mEvaluator.getMaxIndex());
+                redisplayFormula();
+            }
+            // In input mode, we reinterpret already entered trig functions.
+            mEvaluator.setDegreeMode(mode);
+            onModeChanged(mode);
+            // Show the toolbar to highlight the mode change.
+            showAndMaybeHideToolbar();
+            setState(CalculatorState.INPUT);
+            mResultText.clear();
+            if (!haveUnprocessed()) {
+                evaluateInstantIfNecessary();
+            }
+            return;
+        } else if (id == R.id.paren) {
+            String expr = mEvaluator.getExprAsString(0);
+            int openCount = expr.length() - expr.replace(KeyMaps.toString(this, R.id.lparen), "")
+                    .length();
+            int closeCount = expr.length() - expr.replace(KeyMaps.toString(this, R.id.rparen), "")
+                    .length();
+
+            if (openCount > closeCount && !expr.endsWith(KeyMaps.toString(this, R.id.lparen))) {
+                addChars(KeyMaps.toString(this, R.id.rparen), true);
+            } else {
+                addChars(KeyMaps.toString(this, R.id.lparen), true);
+            }
+        } else {
+            cancelIfEvaluating(false);
+            if (haveUnprocessed()) {
+                // For consistency, append as uninterpreted characters.
+                // This may actually be useful for a left parenthesis.
+                addChars(KeyMaps.toString(this, id), true);
+            } else {
+                addExplicitKeyToExpr(id);
+                redisplayAfterFormulaChange();
+            }
         }
         showOrHideToolbar();
     }
@@ -1275,22 +1280,21 @@ public class Calculator extends Activity
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            case R.id.menu_history:
-                showHistoryFragment();
-                return true;
-            case R.id.menu_leading:
-                displayFull();
-                return true;
-            case R.id.menu_fraction:
-                displayFraction();
-                return true;
-            case R.id.menu_licenses:
-                startActivity(new Intent(this, Licenses.class));
-                return true;
-            default:
-                return super.onOptionsItemSelected(item);
+        int itemId = item.getItemId();
+        if (itemId == R.id.menu_history) {
+            showHistoryFragment();
+            return true;
+        } else if (itemId == R.id.menu_leading) {
+            displayFull();
+            return true;
+        } else if (itemId == R.id.menu_fraction) {
+            displayFraction();
+            return true;
+        } else if (itemId == R.id.menu_licenses) {
+            startActivity(new Intent(this, Licenses.class));
+            return true;
         }
+        return super.onOptionsItemSelected(item);
     }
 
     /* Begin override CloseCallback method. */
